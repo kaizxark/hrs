@@ -63,12 +63,36 @@ export async function createApp(): Promise<{ app: express.Express; server: Serve
   // to Supabase, which is always current. Clients poll on a slow interval
   // instead of holding serverless connections open.
 
+  const PUBLIC_CACHEABLE_PATHS = new Set([
+    "hrs.publicProfiles",
+    "hrs.statistics",
+    "hrs.locations",
+    "staff.emergencyContacts",
+  ]);
+
   // tRPC API
   app.use(
     "/api/trpc",
     createExpressMiddleware({
       router: appRouter,
       createContext,
+      responseMeta({ type, paths, errors }) {
+        if (
+          type === "query" &&
+          errors.length === 0 &&
+          paths &&
+          paths.length > 0 &&
+          paths.every(p => PUBLIC_CACHEABLE_PATHS.has(p))
+        ) {
+          return {
+            headers: {
+              "Cache-Control":
+                "public, s-maxage=30, stale-while-revalidate=120",
+            },
+          };
+        }
+        return {};
+      },
     })
   );
   // development mode uses Vite, production mode uses static files

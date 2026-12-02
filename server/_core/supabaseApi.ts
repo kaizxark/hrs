@@ -275,11 +275,12 @@ function resolveColumn(key: string): string | undefined {
 // invalidated by every profile write so mutations are never served stale.    //
 // ------------------------------------------------------------------------ //
 
-const SNAPSHOT_TTL_MS = 30_000;
+const SNAPSHOT_TTL_MS = 60_000;
 
 let snapshotData: Profile[] | null = null;
 let snapshotAt = 0;
 let snapshotPromise: Promise<Profile[]> | null = null;
+let publicProfilesCache: Profile[] | null = null;
 
 async function fetchProfilesSnapshot(): Promise<Profile[]> {
   const { data, error } = await supabase.from("profiles").select("*");
@@ -287,6 +288,7 @@ async function fetchProfilesSnapshot(): Promise<Profile[]> {
   const rows = normalizeRows(data);
   snapshotData = rows;
   snapshotAt = Date.now();
+  publicProfilesCache = null;
   return rows;
 }
 
@@ -310,6 +312,7 @@ async function getProfilesSnapshot(): Promise<Profile[]> {
 export function invalidateProfilesSnapshot(): void {
   snapshotData = null;
   snapshotAt = 0;
+  publicProfilesCache = null;
 }
 
 /**
@@ -1314,46 +1317,52 @@ export async function buildDirectoryCsv(): Promise<
  */
 export async function getPublicProfiles(): Promise<ApiResponse<Profile[]>> {
   try {
-    // ilike (no wildcards) is PostgREST's case-insensitive equality, matching
-    // the UPPERCASE values stored in the table. The plain .eq() below matched
-    // nothing, so the public directory always rendered empty.
+    // Derive from the shared single-flight snapshot cache so public directory
+    // reads share one fetch with statistics/locations and avoid unindexed
+    // PostgREST `.ilike()` scans on every request.
     //
-    // Columns are listed explicitly: this endpoint is PUBLIC, so it must never
-    // return donor contact details or exact dates of birth. `select('*')`
-    // previously shipped every donor's "Phone Number" and Email to any
-    // anonymous caller; DOB is read only to derive the display age and is
-    // stripped from the response (a full birthdate is an identity-theft
-    // vector — the directory only shows "N years").
-    const { data, error } = await supabase
-      .from("profiles")
-      .select(
-        '"HRS ID","Full Name","Blood Group","Date of Birth",gender,city,area,"Blood Donation Count","Last Donation Time","Availability Status","Verification Time"'
+    // Explicit allowlist projection: never return donor contact details or
+    // exact dates of birth on this public endpoint.
+    const profiles = await getProfilesSnapshot();
+    if (publicProfilesCache) {
+      return { success: true, data: publicProfilesCache };
+    }
+
+    const safeRows = profiles
+      .filter(
+        p =>
+          eqCI(p["Public Directory Visibility"], "YES") &&
+          isVerifiedRecord(p) &&
+          eqCI(p["Donor Consent"], "YES") &&
+          p["Blood Group"] !== "—"
       )
-      .ilike("Public Directory Visibility", "YES")
-      .ilike("Verification Status", "Verified")
-      .ilike("Donor Consent", "YES")
-      .neq("Blood Group", "—"); // Ensure they have a blood group
-
-    if (error) throw error;
-
-    const safeRows = normalizeRows(data).map(p => {
-      const dob = p["Date of Birth"];
-      let age: number | undefined;
-      if (dob) {
-        const birth = new Date(dob);
-        if (!Number.isNaN(birth.getTime())) {
-          const now = new Date();
-          age = now.getFullYear() - birth.getFullYear();
-          const m = now.getMonth() - birth.getMonth();
-          if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
-          if (age < 0 || age > 120) age = undefined;
+      .map(p => {
+        const dob = p["Date of Birth"];
+        let age: number | undefined;
+        if (dob) {
+          const birth = new Date(dob);
+          if (!Number.isNaN(birth.getTime())) {
+            const a = exactAge(birth);
+            if (a <= 120) age = a;
+          }
         }
-      }
-      const { "Date of Birth": _dob, ...publicSafe } = p;
-      return { ...publicSafe, age };
-    });
+        return {
+          "HRS ID": p["HRS ID"],
+          "Full Name": p["Full Name"],
+          "Blood Group": p["Blood Group"],
+          Gender: p.Gender,
+          City: p.City,
+          Area: p.Area,
+          "Blood Donation Count": p["Blood Donation Count"],
+          "Last Donation Time": p["Last Donation Time"],
+          "Availability Status": p["Availability Status"],
+          "Verification Time": p["Verification Time"],
+          age,
+        };
+      }) as unknown as Profile[];
 
-    return { success: true, data: safeRows as unknown as Profile[] };
+    publicProfilesCache = safeRows;
+    return { success: true, data: safeRows };
   } catch (error) {
     console.error("[Supabase] Failed to get public profiles:", error);
     return { success: false, error: "Failed to get public profiles" };

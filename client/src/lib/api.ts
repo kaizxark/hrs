@@ -133,8 +133,9 @@ export function useProfile(hrsId: string | undefined) {
 export function usePublicProfiles() {
   return trpc.hrs.publicProfiles.useQuery(undefined, {
     refetchOnWindowFocus: false,
-    staleTime: 30000,
-    refetchInterval: 30000,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 }
 

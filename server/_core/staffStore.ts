@@ -95,16 +95,39 @@ export async function getStaffById(id: number): Promise<Staff | undefined> {
   return row ? toStaff(row) : undefined;
 }
 
+const STAFF_CACHE_TTL_MS = 60_000;
+let staffListCache: Staff[] | null = null;
+let staffListAt = 0;
+let staffListPromise: Promise<Staff[]> | null = null;
+
+function invalidateStaffCache(): void {
+  staffListCache = null;
+  staffListAt = 0;
+}
+
 export async function listStaff(): Promise<Staff[]> {
-  const { data, error } = await supabase
-    .from("staff")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("[staffStore] listStaff failed:", error);
-    return [];
+  if (staffListCache && Date.now() - staffListAt < STAFF_CACHE_TTL_MS) {
+    return staffListCache;
   }
-  return ((data ?? []) as StaffRow[]).map(toStaff);
+  if (!staffListPromise) {
+    staffListPromise = (async () => {
+      const { data, error } = await supabase
+        .from("staff")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        console.error("[staffStore] listStaff failed:", error);
+        return [];
+      }
+      const rows = ((data ?? []) as StaffRow[]).map(toStaff);
+      staffListCache = rows;
+      staffListAt = Date.now();
+      return rows;
+    })().finally(() => {
+      staffListPromise = null;
+    });
+  }
+  return staffListPromise;
 }
 
 /** Count of active admin accounts (used to protect the last admin). */
@@ -146,6 +169,7 @@ export async function createStaff(
     console.error("[staffStore] createStaff failed:", error);
     return undefined;
   }
+  invalidateStaffCache();
   return toStaff(data as StaffRow);
 }
 
@@ -161,6 +185,7 @@ export async function deleteStaffByUsername(
     console.error("[staffStore] deleteStaffByUsername failed:", error);
     return false;
   }
+  invalidateStaffCache();
   return true;
 }
 
@@ -186,6 +211,7 @@ export async function updateStaffDisplayName(
     console.error("[staffStore] updateStaffDisplayName failed:", error);
     return undefined;
   }
+  invalidateStaffCache();
   return toStaff(data as StaffRow);
 }
 
@@ -213,6 +239,7 @@ export async function updateStaffPassword(
     console.error("[staffStore] updateStaffPassword failed:", error);
     return undefined;
   }
+  invalidateStaffCache();
   return toStaff(data as StaffRow);
 }
 
@@ -236,6 +263,7 @@ export async function updateAdminPassword(
     console.error("[staffStore] updateAdminPassword failed:", error);
     return false;
   }
+  invalidateStaffCache();
   return true;
 }
 
