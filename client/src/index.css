@@ -19127,10 +19127,17 @@ img {
   color: var(--ink-soft);
 }
 
+.settings-admin-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .settings-admin-name-input-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 1;
 }
 
 .settings-admin-name-input-wrap svg {
@@ -19156,6 +19163,32 @@ img {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(178, 52, 56, 0.15);
+}
+
+.settings-admin-name-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--foreground);
+  color: var(--card);
+  border: 1px solid var(--foreground);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.settings-admin-name-save-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.settings-admin-name-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Vault box for Security card */

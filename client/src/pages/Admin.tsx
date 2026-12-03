@@ -2965,12 +2965,16 @@ export default function Admin() {
 }
 
 function AdminPasswordUpdateCard({
+  staffUsername,
   displayName,
   onUpdateDisplayName,
 }: {
+  staffUsername?: string;
   displayName?: string;
   onUpdateDisplayName?: (name: string) => void;
 } = {}) {
+  const utils = trpc.useUtils();
+  const [draftName, setDraftName] = useState(displayName || "");
   const [step, setStep] = useState<"idle" | "otp_sent">("idle");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -2978,6 +2982,44 @@ function AdminPasswordUpdateCard({
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    setDraftName(displayName || "");
+  }, [displayName]);
+
+  const updateDisplayNameMutation = trpc.staff.update.useMutation({
+    onSuccess: res => {
+      if (res.success && res.staff) {
+        utils.staff.me.setData(undefined, res.staff);
+        utils.staff.me.invalidate();
+        utils.staff.list.invalidate();
+        onUpdateDisplayName?.(res.staff.displayName);
+        setDraftName(res.staff.displayName);
+        toast.success("Admin display name saved across all devices.");
+      } else {
+        toast.error(res.error || "Failed to save display name.");
+      }
+    },
+    onError: err => {
+      toast.error(err.message || "Failed to save display name.");
+    },
+  });
+
+  const handleSaveDisplayName = () => {
+    const trimmed = draftName.trim();
+    if (!trimmed) {
+      toast.error("Display name cannot be empty.");
+      setDraftName(displayName || "");
+      return;
+    }
+    if (trimmed === (displayName || "").trim() || updateDisplayNameMutation.isPending) {
+      return;
+    }
+    updateDisplayNameMutation.mutate({
+      username: staffUsername || "admin",
+      displayName: trimmed,
+    });
+  };
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -3078,17 +3120,49 @@ function AdminPasswordUpdateCard({
           <div className="settings-admin-name-block">
             <div className="settings-admin-name-label">
               <strong>Admin Display Name</strong>
-              <span>Greeting & header profile name</span>
+              <span>Synced across all admin devices</span>
             </div>
-            <div className="settings-admin-name-input-wrap">
-              <UserRound size={15} />
-              <input
-                type="text"
-                className="settings-admin-name-input"
-                value={displayName || ""}
-                onChange={e => onUpdateDisplayName(e.target.value)}
-                placeholder="Admin"
-              />
+            <div className="settings-admin-name-row">
+              <div className="settings-admin-name-input-wrap">
+                <UserRound size={15} />
+                <input
+                  type="text"
+                  className="settings-admin-name-input"
+                  value={draftName}
+                  onChange={e => setDraftName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSaveDisplayName();
+                    }
+                  }}
+                  onBlur={() => {
+                    const trimmed = draftName.trim();
+                    if (trimmed && trimmed !== (displayName || "").trim()) {
+                      handleSaveDisplayName();
+                    }
+                  }}
+                  placeholder="HRS Admin"
+                  maxLength={128}
+                />
+              </div>
+              <button
+                type="button"
+                className="settings-admin-name-save-btn"
+                onClick={handleSaveDisplayName}
+                disabled={
+                  updateDisplayNameMutation.isPending ||
+                  !draftName.trim() ||
+                  draftName.trim() === (displayName || "").trim()
+                }
+              >
+                {updateDisplayNameMutation.isPending ? (
+                  <Loader2 size={14} className="syncing-icon" />
+                ) : (
+                  <Save size={14} />
+                )}
+                {updateDisplayNameMutation.isPending ? "Saving…" : "Save"}
+              </button>
             </div>
           </div>
         )}
@@ -3841,7 +3915,8 @@ function WorkspaceView({
 
             {/* ── Admin Password Update & Display Name ── */}
             <AdminPasswordUpdateCard
-              displayName={adminSettings.displayName}
+              staffUsername={staff?.username}
+              displayName={staff?.displayName || adminSettings.displayName}
               onUpdateDisplayName={displayName =>
                 onUpdateAdminSettings({ displayName })
               }
