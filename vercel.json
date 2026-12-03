@@ -12,11 +12,26 @@
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
       ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
     }
   ],
   "rewrites": [
     { "source": "/assets/(.*)", "destination": "/assets/$1" },
     { "source": "/api(/?.*)", "destination": "/api/index" },
+    { "source": "/sw.js", "destination": "/sw.js" },
     { "source": "/(.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|txt|json|webmanifest))", "destination": "/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

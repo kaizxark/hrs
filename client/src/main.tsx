@@ -91,11 +91,14 @@ const trpcClient = trpc.createClient({
   ],
 });
 
-// Force unregister stale service workers (sw.js) that cache admin pages
-if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then(registrations => {
-    registrations.forEach(r => r.unregister());
-  }).catch(() => {});
+// Register minimal network-first Service Worker so Android Chrome installs
+// HRS as a true standalone WebAPK (no URL bar or browser 3-dots menu).
+if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .catch(() => {});
+  });
 }
 
 createRoot(document.getElementById("root")!).render(
